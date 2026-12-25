@@ -8,6 +8,9 @@ const string SHARED = "SHARED DATA";
 const string[] KEEP = { ".identity", ".identity-blob" };
 const int PIECE = 1 << 20;
 
+[CCode (cname = "g_assert_cmpint", cheader_filename = "glib.h")]
+extern void assert_cmpint64 (int64 n1, CompareOperator cmp, int64 n2);
+
 class TestMover : Move.Mover {
     public TestMover (string source, string target, string journal, string[] keep) throws MoveError {
         base (source, target, journal, keep);
@@ -166,14 +169,16 @@ void test_everything_arrives () {
         var mover = new TestMover (source, target, temporary () + "/journal", KEEP);
         mover.batch_max = 16 * PIECE;
         mover.run ((done, total) => {
-            assert_true (done >= last && done <= total);
+            assert_cmpint64 ((int64) done, CompareOperator.GE, last);
+            assert_cmpint64 ((int64) done, CompareOperator.LE, (int64) total);
             last = done;
             whole = total;
         });
     } catch (MoveError e) {
         error (e.message);
     }
-    assert_true (whole >= 70000000 && last >= 0);
+    assert_cmpint64 (whole, CompareOperator.GE, 70000000);
+    assert_cmpint64 (last, CompareOperator.GE, 0);
     assert_moved (source, target, expected);
 }
 

@@ -303,7 +303,8 @@ int main (string[] args) {
             if (host.calls[i] == "homectl activate")
                 activate = i;
         }
-        assert (update >= 0 && activate > update);
+        assert_cmpint (update, CompareOperator.GE, 0);
+        assert_cmpint (activate, CompareOperator.GT, update);
     });
     add_switch_tests ();
     add_host_tests ();
