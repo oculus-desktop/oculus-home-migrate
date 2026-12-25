@@ -88,10 +88,29 @@ class Homed : Migrate.Host {
     }
 }
 
+/* A folder of its own for each case, removed afterwards whether or not the case made anything in it */
+string scratch;
+
+void set_up (void* fixture) {
+    try {
+        scratch = DirUtils.make_tmp ("home-migrate-XXXXXX");
+    } catch (FileError e) {
+        error (e.message);
+    }
+}
+
+void tear_down (void* fixture) {
+    try {
+        new Subprocess (SubprocessFlags.NONE, "rm", "-rf", scratch).wait_check ();
+    } catch (Error e) {
+        error (e.message);
+    }
+}
+
 // Every path the migration renames or deletes, inside a temporary folder
 Migrate.Paths in_temporary (string? phase) {
     try {
-        var root = DirUtils.make_tmp ("home-migrate-XXXXXX");
+        var root = scratch;
         var paths = new Migrate.Paths ("ann", root, root);
         paths.image = root + "/ann.home";
         paths.old_image = root + "/.ann.home.migrated";
@@ -133,74 +152,90 @@ class Inspect : Migrate.Host {
     }
 }
 
-void add_switch_tests () {
-    Test.add_func ("/switch/moves-the-new-home-into-place-and-adopts-it", () => {
-        var paths = in_temporary ("switch");
-        touch (paths.image);
-        DirUtils.create (paths.staging, 0700);
-        var host = new Homed ();
-        Migrate.Say say = (line) => {};
-        var migration = new Migrate.Migration (host, paths, say);
-        try {
-            migration.switch_over ();
-            assert_cmpstr (migration.phase (), CompareOperator.EQ, "verify");
-        } catch (MigrateError e) {
-            error (e.message);
-        }
-        assert_false (FileUtils.test (paths.image, FileTest.EXISTS));
-        assert_true (FileUtils.test (paths.old_image, FileTest.EXISTS));
-        assert_true (FileUtils.test (paths.home, FileTest.IS_DIR));
-        assert_cmpstr (string.joinv (",", host.calls), CompareOperator.EQ,
-                       "homectl deactivate,restorecon -F,homectl unregister,homectl adopt");
-    });
-    Test.add_func ("/switch/a-failed-unregister-keeps-the-phase", () => {
-        var paths = in_temporary ("switch");
-        var host = new Homed ();
-        host.broken = { "homectl unregister" };
-        assert_cmpstr (serve_at (host, paths, "right"), CompareOperator.EQ,
-                       "state finishing|stopped Something went wrong. The details are in the system log.");
-        assert_false ("homectl adopt" in host.calls);
-        string state;
-        try {
-            FileUtils.get_contents (paths.state, out state);
-        } catch (FileError e) {
-            error (e.message);
-        }
-        assert_true ("switch" in state);
-    });
-    Test.add_func ("/verify/the-old-image-goes-only-after-the-home-opened", () => {
-        var paths = in_temporary ("verify");
-        touch (paths.old_image);
-        var host = new Homed ();
-        host.broken = { "homectl activate" };
-        assert_cmpstr (serve_at (host, paths, "right"), CompareOperator.EQ,
-                       "state finishing|stopped Something went wrong. The details are in the system log.");
-        assert_true (FileUtils.test (paths.old_image, FileTest.EXISTS));
-        host.broken = {};
-        assert_cmpstr (serve_at (host, paths, "right"), CompareOperator.EQ, "state finishing|ok");
-        assert_false (FileUtils.test (paths.old_image, FileTest.EXISTS));
-        assert_false (FileUtils.test (paths.state, FileTest.EXISTS));
-    });
-    Test.add_func ("/verify/a-wrong-password-deletes-nothing", () => {
-        var paths = in_temporary ("verify");
-        touch (paths.old_image);
-        var host = new Homed ();
-        assert_cmpstr (serve_at (host, paths, "wrong"), CompareOperator.EQ, "state finishing|skip");
-        assert_true (FileUtils.test (paths.old_image, FileTest.EXISTS));
-        assert_cmpint (host.calls.length, CompareOperator.EQ, 1);  // only the deactivate
-    });
-    Test.add_func ("/state/unreadable-state-is-not-signed-into", () => {
-        var paths = in_temporary (null);
-        try {
-            FileUtils.set_contents (paths.state, "not json");
-        } catch (FileError e) {
-            error (e.message);
-        }
-        var host = new Homed ();
-        assert_cmpstr (serve_at (host, paths, "right"), CompareOperator.EQ,
-                       "stopped Something went wrong. The details are in the system log.");
-        assert_cmpint (host.calls.length, CompareOperator.EQ, 0);
-    });
+void case_switch_moves_the_new_home_into_place_and_adopts_it (void* fixture) {
+    var paths = in_temporary ("switch");
+    touch (paths.image);
+    DirUtils.create (paths.staging, 0700);
+    var host = new Homed ();
+    Migrate.Say say = (line) => {};
+    var migration = new Migrate.Migration (host, paths, say);
+    try {
+        migration.switch_over ();
+        assert_cmpstr (migration.phase (), CompareOperator.EQ, "verify");
+    } catch (MigrateError e) {
+        error (e.message);
+    }
+    assert_false (FileUtils.test (paths.image, FileTest.EXISTS));
+    assert_true (FileUtils.test (paths.old_image, FileTest.EXISTS));
+    assert_true (FileUtils.test (paths.home, FileTest.IS_DIR));
+    assert_cmpstr (string.joinv (",", host.calls), CompareOperator.EQ,
+                   "homectl deactivate,restorecon -F,homectl unregister,homectl adopt");
+}
+
+void case_switch_a_failed_unregister_keeps_the_phase (void* fixture) {
+    var paths = in_temporary ("switch");
+    var host = new Homed ();
+    host.broken = { "homectl unregister" };
+    assert_cmpstr (serve_at (host, paths, "right"), CompareOperator.EQ,
+                   "state finishing|stopped Something went wrong. The details are in the system log.");
+    assert_false ("homectl adopt" in host.calls);
+    string state;
+    try {
+        FileUtils.get_contents (paths.state, out state);
+    } catch (FileError e) {
+        error (e.message);
+    }
+    assert_true ("switch" in state);
+}
+
+void case_verify_the_old_image_goes_only_after_the_home_opened (void* fixture) {
+    var paths = in_temporary ("verify");
+    touch (paths.old_image);
+    var host = new Homed ();
+    host.broken = { "homectl activate" };
+    assert_cmpstr (serve_at (host, paths, "right"), CompareOperator.EQ,
+                   "state finishing|stopped Something went wrong. The details are in the system log.");
+    assert_true (FileUtils.test (paths.old_image, FileTest.EXISTS));
+    host.broken = {};
+    assert_cmpstr (serve_at (host, paths, "right"), CompareOperator.EQ, "state finishing|ok");
+    assert_false (FileUtils.test (paths.old_image, FileTest.EXISTS));
+    assert_false (FileUtils.test (paths.state, FileTest.EXISTS));
+}
+
+void case_verify_a_wrong_password_deletes_nothing (void* fixture) {
+    var paths = in_temporary ("verify");
+    touch (paths.old_image);
+    var host = new Homed ();
+    assert_cmpstr (serve_at (host, paths, "wrong"), CompareOperator.EQ, "state finishing|skip");
+    assert_true (FileUtils.test (paths.old_image, FileTest.EXISTS));
+    assert_cmpint (host.calls.length, CompareOperator.EQ, 1);  // only the deactivate
+}
+
+void case_state_unreadable_state_is_not_signed_into (void* fixture) {
+    var paths = in_temporary (null);
+    try {
+        FileUtils.set_contents (paths.state, "not json");
+    } catch (FileError e) {
+        error (e.message);
+    }
+    var host = new Homed ();
+    assert_cmpstr (serve_at (host, paths, "right"), CompareOperator.EQ,
+                   "stopped Something went wrong. The details are in the system log.");
+    assert_cmpint (host.calls.length, CompareOperator.EQ, 0);
+}
+
+void add_cases () {
+    var switch_suite = new TestSuite ("switch");
+    switch_suite.add (new TestCase ("moves-the-new-home-into-place-and-adopts-it", set_up, case_switch_moves_the_new_home_into_place_and_adopts_it, tear_down));
+    switch_suite.add (new TestCase ("a-failed-unregister-keeps-the-phase", set_up, case_switch_a_failed_unregister_keeps_the_phase, tear_down));
+    TestSuite.get_root ().add_suite ((owned) switch_suite);
+    var verify_suite = new TestSuite ("verify");
+    verify_suite.add (new TestCase ("the-old-image-goes-only-after-the-home-opened", set_up, case_verify_the_old_image_goes_only_after_the_home_opened, tear_down));
+    verify_suite.add (new TestCase ("a-wrong-password-deletes-nothing", set_up, case_verify_a_wrong_password_deletes_nothing, tear_down));
+    TestSuite.get_root ().add_suite ((owned) verify_suite);
+    var state_suite = new TestSuite ("state");
+    state_suite.add (new TestCase ("unreadable-state-is-not-signed-into", set_up, case_state_unreadable_state_is_not_signed_into, tear_down));
+    TestSuite.get_root ().add_suite ((owned) state_suite);
 }
 
 void add_host_tests () {
@@ -306,7 +341,7 @@ int main (string[] args) {
         assert_cmpint (update, CompareOperator.GE, 0);
         assert_cmpint (activate, CompareOperator.GT, update);
     });
-    add_switch_tests ();
+    add_cases ();
     add_host_tests ();
     return Test.run ();
 }

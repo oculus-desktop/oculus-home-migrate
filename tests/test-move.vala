@@ -45,13 +45,18 @@ class TestMover : Move.Mover {
 string self;
 string program;
 
-// Everything the tests make is in here
+// Everything a case makes is in its own folder, inside the run's
+string base_folder;
 string scratch;
 
-string temporary () {
-    var made = DirUtils.mkdtemp (scratch + "/XXXXXX");
+string temporary_in (string folder) {
+    var made = DirUtils.mkdtemp (folder + "/XXXXXX");
     assert_nonnull (made);
     return made;
+}
+
+string temporary () {
+    return temporary_in (scratch);
 }
 
 void put (string path, string text) {
@@ -160,7 +165,7 @@ void assert_moved (string source, string target, string expected) {
     assert_cmpstr (content (target + "/.identity"), CompareOperator.EQ, "who this is");
 }
 
-void test_everything_arrives () {
+void test_everything_arrives (void* fixture) {
     var source = make_home (true);
     var target = temporary ();
     var expected = describe (source);
@@ -182,7 +187,7 @@ void test_everything_arrives () {
     assert_moved (source, target, expected);
 }
 
-void test_interrupted_between_batches () {
+void test_interrupted_between_batches (void* fixture) {
     var source = make_home (true);
     var target = temporary ();
     var journal = temporary () + "/journal";
@@ -200,7 +205,7 @@ void test_interrupted_between_batches () {
     assert_true ("finish" in errors);
 }
 
-void test_interrupted_anywhere () {
+void test_interrupted_anywhere (void* fixture) {
     foreach (unowned string point in new string[] {
         "directory-made:1", "source-lifted:2", "large-recorded:1", "large-lifted:1", "large-copied:2",
         "large-partial:1", "large-punched:2", "large-applied:1", "created:3", "data:1", "cloned:1", "applied:4",
@@ -225,7 +230,7 @@ void test_interrupted_anywhere () {
     }
 }
 
-void test_what_cannot_be_moved () {
+void test_what_cannot_be_moved (void* fixture) {
     var root = temporary ();
     try {
         new TestMover (root, root, root + "/no/such/journal", KEEP);
@@ -251,7 +256,7 @@ void test_what_cannot_be_moved () {
     assert_cmpstr (describe (source), CompareOperator.EQ, before);
 }
 
-void test_program () {
+void test_program (void* fixture) {
     try {
         int status;
         string errors;
@@ -359,7 +364,7 @@ class Computer : Migrate.Host {
     }
 }
 
-void test_migration () {
+void test_migration (void* fixture) {
     var computer = new Computer ();
     var said = computer.serve ("right");
     assert_true (said.has_prefix ("state preparing|progress"));
@@ -373,7 +378,7 @@ void test_migration () {
     assert_true ("homectl adopt" in computer.calls);
 }
 
-void test_migration_stops () {
+void test_migration_stops (void* fixture) {
     var computer = new Computer ();
     computer.short_of = 1000;
     assert_cmpstr (computer.serve ("right"), CompareOperator.EQ, "state preparing|ask space 1000|skip");
@@ -400,6 +405,30 @@ void test_migration_stops () {
     assert_true (FileUtils.test (computer.paths.raw + "/ann/letter", FileTest.EXISTS));
 }
 
+void set_up (void* fixture) {
+    scratch = temporary_in (base_folder);
+}
+
+void tear_down (void* fixture) {
+    shell ("rm -rf '%s'".printf (scratch));
+}
+
+void add_cases () {
+    var move_suite = new TestSuite ("move");
+    move_suite.add (new TestCase ("everything-arrives", set_up, test_everything_arrives, tear_down));
+    move_suite.add (new TestCase ("interrupted-between-batches", set_up, test_interrupted_between_batches, tear_down));
+    move_suite.add (new TestCase ("interrupted-anywhere", set_up, test_interrupted_anywhere, tear_down));
+    move_suite.add (new TestCase ("what-cannot-be-moved", set_up, test_what_cannot_be_moved, tear_down));
+    TestSuite.get_root ().add_suite ((owned) move_suite);
+    var program_suite = new TestSuite ("program");
+    program_suite.add (new TestCase ("refuses-what-it-does-not-understand", set_up, test_program, tear_down));
+    TestSuite.get_root ().add_suite ((owned) program_suite);
+    var migration_suite = new TestSuite ("migration");
+    migration_suite.add (new TestCase ("from-image-to-subvolume", set_up, test_migration, tear_down));
+    migration_suite.add (new TestCase ("stops-without-losing-anything", set_up, test_migration_stops, tear_down));
+    TestSuite.get_root ().add_suite ((owned) migration_suite);
+}
+
 int main (string[] args) {
     if (args.length == 6 && args[1] == "--child") {
         try {
@@ -417,30 +446,24 @@ int main (string[] args) {
     self = args[0];
     program = args[1];
     try {
-        scratch = DirUtils.make_tmp ("home-move-XXXXXX");
+        base_folder = DirUtils.make_tmp ("home-move-XXXXXX");
     } catch (FileError e) {
         error (e.message);
     }
     // A move gives each file the labels it had. Some build roots refuse that for their own files (an SELinux labelled
     // overlay does): nothing can be moved there, whatever the mover does
-    var probe = scratch + "/probe";
+    var probe = base_folder + "/probe";
     put (probe, "");
     int error;
     foreach (unowned string name in Sys.list_xattrs (probe, out error)) {
         if (Sys.set_xattr (probe, name, Sys.get_xattr (probe, name, out error)) != 0) {
             print ("1..0 # SKIP %s can't be set here\n", name);
-            shell ("rm -rf '%s'".printf (scratch));
+            shell ("rm -rf '%s'".printf (base_folder));
             return 77;
         }
     }
-    Test.add_func ("/move/everything-arrives", test_everything_arrives);
-    Test.add_func ("/move/interrupted-between-batches", test_interrupted_between_batches);
-    Test.add_func ("/move/interrupted-anywhere", test_interrupted_anywhere);
-    Test.add_func ("/move/what-cannot-be-moved", test_what_cannot_be_moved);
-    Test.add_func ("/program/refuses-what-it-does-not-understand", test_program);
-    Test.add_func ("/migration/from-image-to-subvolume", test_migration);
-    Test.add_func ("/migration/stops-without-losing-anything", test_migration_stops);
+    add_cases ();
     var status = Test.run ();
-    shell ("rm -rf '%s'".printf (scratch));
+    shell ("rm -rf '%s'".printf (base_folder));
     return status;
 }
