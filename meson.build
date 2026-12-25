@@ -27,7 +27,7 @@ include = include_directories('src')
 # What the service and its test share
 core = files('src/migrate.vala', 'src/mover.vala', 'src/sys.c')
 
-executable(
+service = executable(
     'oculus-home-migrate',
     'src/main.vala', core,
     include_directories: include,
@@ -44,6 +44,22 @@ test(
         include_directories: include,
         dependencies: dependencies
     )
+)
+
+test(
+    'move',
+    executable(
+        'test-move',
+        'tests/test-move.vala', core,
+        include_directories: include,
+        dependencies: dependencies,
+        build_by_default: false
+    ),
+    args: [service],
+    depends: service,
+    # Not /tmp: where that is a labelled overlay, as in a container, files can't be given their labels again
+    env: ['TMPDIR=' + meson.current_build_dir()],
+    timeout: 300
 )
 
 shared_module(

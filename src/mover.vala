@@ -367,6 +367,15 @@ namespace Move {
             """);
         }
 
+        // Only btrfs can say where a file's data is, and trimming takes privileges: the tests stand in for these two
+        protected virtual Sys.Extent[] extents (int fd, uint64 inode, out int error) {
+            return Sys.extents (fd, inode, out error);
+        }
+
+        protected virtual int trim_file_system (string path) {
+            return Sys.trim (path);
+        }
+
         string at (string root, string relative) {
             return relative == "" ? root : root + "/" + relative;
         }
@@ -661,7 +670,7 @@ namespace Move {
         void trim () throws MoveError {
             stats.note ("delete");
             check (Sys.sync_fs (source), source);
-            check (Sys.trim (source), source);
+            check (trim_file_system (source), source);
             untrimmed = 0;
             stats.note ("trim");
         }
@@ -835,7 +844,7 @@ namespace Move {
                 if (input < 0)
                     check (errno, path);
                 int error;
-                job.extents = Sys.extents (input, job.info.ino, out error);
+                job.extents = extents (input, job.info.ino, out error);
                 Posix.close (input);
                 check (error, path);
             }

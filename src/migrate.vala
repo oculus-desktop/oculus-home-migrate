@@ -215,6 +215,10 @@ namespace Migrate {
             }
         }
 
+        public virtual Move.Mover mover (string source, string target, string journal, string[] keep) throws MoveError {
+            return new Move.Mover (source, target, journal, keep);
+        }
+
         public bool is_mounted (string path) throws MigrateError {
             return run ({ "mountpoint", "-q", path }).status == 0;
         }
@@ -334,8 +338,8 @@ namespace Migrate {
                 host.move_files (paths, resuming, say);
                 set_phase ("moving");
                 // homed cannot open a home without its identity, and an interrupted run has to open this one again
-                var mover = new Move.Mover (paths.raw + "/" + paths.user, paths.staging, paths.journal,
-                                            { ".identity", ".identity-blob" });
+                var mover = host.mover (paths.raw + "/" + paths.user, paths.staging, paths.journal,
+                                        { ".identity", ".identity-blob" });
                 int64 last = 0;
                 mover.run ((done, total) => {
                     if (get_monotonic_time () - last >= 1000000) {
