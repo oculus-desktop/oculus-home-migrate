@@ -238,6 +238,35 @@ void add_cases () {
     TestSuite.get_root ().add_suite ((owned) state_suite);
 }
 
+// A homectl that says what it was asked, ahead of the real one on PATH
+string old_path;
+
+void set_up_homectl (void* fixture) {
+    set_up (fixture);
+    try {
+        FileUtils.set_contents (scratch + "/homectl", "#!/bin/sh\necho \"$@\"\n");
+    } catch (FileError e) {
+        error (e.message);
+    }
+    FileUtils.chmod (scratch + "/homectl", 0755);
+    old_path = Environment.get_variable ("PATH");
+    Environment.set_variable ("PATH", scratch + ":" + old_path, true);
+}
+
+void tear_down_homectl (void* fixture) {
+    Environment.set_variable ("PATH", old_path, true);
+    tear_down (fixture);
+}
+
+void case_homectl_never_prompts (void* fixture) {
+    try {
+        var result = new Migrate.Host ().run ({ "homectl", "activate", "ann" });
+        assert_cmpstr (result.output, CompareOperator.EQ, "--no-ask-password activate ann\n");
+    } catch (MigrateError e) {
+        error (e.message);
+    }
+}
+
 void add_host_tests () {
     Test.add_func ("/host/record-prefers-what-is-bound-to-this-machine", () => {
         var host = new Inspect ();
@@ -285,20 +314,10 @@ void add_host_tests () {
             assert_cmpstr (e.message, CompareOperator.EQ, "sh -c echo broke >&2; exit 3: broke");
         }
     });
-    Test.add_func ("/host/homectl-never-prompts", () => {
-        try {
-            var bin = DirUtils.make_tmp ("home-migrate-bin-XXXXXX");
-            FileUtils.set_contents (bin + "/homectl", "#!/bin/sh\necho \"$@\"\n");
-            FileUtils.chmod (bin + "/homectl", 0755);
-            var old = Environment.get_variable ("PATH");
-            Environment.set_variable ("PATH", bin + ":" + old, true);
-            var result = new Migrate.Host ().run ({ "homectl", "activate", "ann" });
-            Environment.set_variable ("PATH", old, true);
-            assert_cmpstr (result.output, CompareOperator.EQ, "--no-ask-password activate ann\n");
-        } catch (Error e) {
-            error (e.message);
-        }
-    });
+    var homectl_suite = new TestSuite ("host");
+    homectl_suite.add (new TestCase ("homectl-never-prompts", set_up_homectl, case_homectl_never_prompts,
+                                     tear_down_homectl));
+    TestSuite.get_root ().add_suite ((owned) homectl_suite);
 }
 
 int main (string[] args) {
