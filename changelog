@@ -1,0 +1,15 @@
+* Sat Dec 26 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-4
+- test: put PATH back with a fixture in the homectl case
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-3
+- test: give cases their folders with GLib fixtures
+- test: use GLib's test assertions
+- test: cover the mover and a whole migration, raising Vala line coverage from 18%% to 82%%
+
+* Fri Dec 25 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-2
+- ci: release from a green main
+- test: cover the switch-over, verification and account record; run tests in CI
+
+* Thu Dec 24 2026 Oculus Desktop <noreply@oculus-desktop.invalid> - 27.0-1
+- Initial package: the migration service and PAM module that the OS image compiled itself
+
